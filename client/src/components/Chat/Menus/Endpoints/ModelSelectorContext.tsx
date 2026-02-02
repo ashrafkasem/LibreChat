@@ -14,6 +14,8 @@ import { useGetEndpointsQuery, useListAgentsQuery } from '~/data-provider';
 import { useModelSelectorChatContext } from './ModelSelectorChatContext';
 import useSelectMention from '~/hooks/Input/useSelectMention';
 import { filterItems } from './utils';
+// CUSTOM - Added permissions check
+import { useMockPermissions } from '~/hooks/Endpoint/mockApi';
 
 type ModelSelectorContextType = {
   // State
@@ -85,13 +87,36 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       select: (data) => data?.data,
     },
   );
+  // ORIGINAL CODE - WITHOUT PERMISSION CHECK
+  // const { mappedEndpoints, endpointRequiresUserKey } = useEndpoints({
+  //   agents,
+  //   assistantsMap,
+  //   startupConfig,
+  //   endpointsConfig,
+  // });
 
-  const { mappedEndpoints, endpointRequiresUserKey } = useEndpoints({
+  // CUSTOM - Added permissions check
+  const { mappedEndpoints: originalMappedEndpoints, endpointRequiresUserKey } = useEndpoints({
     agents,
     assistantsMap,
     startupConfig,
     endpointsConfig,
   });
+
+  // ===================================================
+  // CUSTOM - Check permissions API status
+  // If API returns error or null, set mappedEndpoints to empty array
+  // ===================================================
+  const { error: permissionsError, data: permissionsData } = useMockPermissions();
+  const mappedEndpoints = useMemo(() => {
+    // If API returned error or null data, return empty array
+    if (permissionsError || !permissionsData) {
+      return [];
+    }
+    // Otherwise return original mappedEndpoints
+    return originalMappedEndpoints;
+  }, [originalMappedEndpoints, permissionsError, permissionsData]);
+  // ===================================================
 
   const { onSelectEndpoint, onSelectSpec } = useSelectMention({
     // presets,
@@ -121,12 +146,12 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     agentsMap,
     conversation: endpoint
       ? ({
-          endpoint: endpoint ?? null,
-          model: model ?? null,
-          spec: spec ?? null,
-          agent_id: agent_id ?? null,
-          assistant_id: assistant_id ?? null,
-        } as any)
+        endpoint: endpoint ?? null,
+        model: model ?? null,
+        spec: spec ?? null,
+        agent_id: agent_id ?? null,
+        assistant_id: assistant_id ?? null,
+      } as any)
       : null,
     assistantsMap,
     setSelectedValues,
