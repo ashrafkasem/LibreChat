@@ -11,6 +11,12 @@ All notable changes to this project will be documented in this file.
 
 ### ✨ New Features
 
+- 🔐 feat: Add permission-based endpoint and model filtering with external API integration
+  - Filters endpoints/models visually based on user permissions from external API
+  - Blocks chat input when user lacks permission for selected endpoint/model
+  - Handles API failures gracefully by hiding endpoints when API fails
+  - Prevents UI flash during permissions loading
+  - See `PERMISSIONS_IMPLEMENTATION_SUMMARY.md` for details
 - ✨ feat: implement search parameter updates by **@mawburn** in [#7151](https://github.com/danny-avila/LibreChat/pull/7151)
 - 🎏 feat: Add MCP support for Streamable HTTP Transport by **@benverhees** in [#7353](https://github.com/danny-avila/LibreChat/pull/7353)
 - 🔒 feat: Add Content Security Policy using Helmet middleware by **@rubentalstra** in [#7377](https://github.com/danny-avila/LibreChat/pull/7377)

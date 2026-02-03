@@ -14,6 +14,8 @@ import {
   useAutoSave,
   useLocalize,
   useRequiresKey,
+  // CUSTOM - Added permission check hook
+  useRequiresPermission,
   useHandleKeyUp,
   useQueryParams,
   useSubmitMessage,
@@ -64,6 +66,8 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
   );
 
   const { requiresKey } = useRequiresKey();
+  // CUSTOM - Added permission check hook
+  const { requiresPermission } = useRequiresPermission();
   const methods = useChatFormContext();
   const {
     files,
@@ -101,10 +105,16 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
         !assistantMap?.[endpoint ?? '']?.[conversation?.assistant_id ?? '']),
     [conversation?.assistant_id, endpoint, assistantMap],
   );
+  // CUSTOM - Added permission check hook
   const disableInputs = useMemo(
-    () => requiresKey || invalidAssistant,
-    [requiresKey, invalidAssistant],
+    () => requiresKey || invalidAssistant || requiresPermission,
+    [requiresKey, invalidAssistant, requiresPermission],
   );
+  // ORIGINAL CODE - WITHOUT PERMISSION CHECK
+  // const disableInputs = useMemo(
+  //   () => requiresKey || invalidAssistant,
+  //   [requiresKey, invalidAssistant],
+  // );
 
   const handleContainerClick = useCallback(() => {
     /** Check if the device is a touchscreen */
