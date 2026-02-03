@@ -60,9 +60,38 @@ export function renderEndpoints(mappedEndpoints: Endpoint[]) {
 - Always shows selected endpoint/model (non-blocking)
 
 ### 3. ModelSelectorContext.tsx
-**Change:** Set `mappedEndpoints = []` when API fails
+**Change:** Set `mappedEndpoints = []` when API fails + Validate/reset model when permissions load
 
-**Line 17 (NEW):** Added import
+**Line 2 (MODIFIED):** Added `useEffect` import
+```typescript
+// BEFORE:
+import React, { createContext, useContext, useState, useMemo } from 'react';
+
+// AFTER:
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+```
+
+**Line 11 (NEW):** Added `useSetIndexOptions` import
+```typescript
+// BEFORE:
+import {
+  useAgentDefaultPermissionLevel,
+  useSelectorEffects,
+  useKeyDialog,
+  useEndpoints,
+} from '~/hooks';
+
+// AFTER:
+import {
+  useAgentDefaultPermissionLevel,
+  useSelectorEffects,
+  useKeyDialog,
+  useEndpoints,
+  useSetIndexOptions,
+} from '~/hooks';
+```
+
+**Line 18 (NEW):** Added import
 ```typescript
 // BEFORE: (no import)
 import { filterItems } from './utils';
@@ -72,9 +101,9 @@ import { filterItems } from './utils';
 import { useMockPermissions } from '~/hooks/Endpoint/mockApi';
 ```
 
-**Lines 90-95:** Renamed `mappedEndpoints` to `originalMappedEndpoints`
+**Lines 99-105:** Renamed `mappedEndpoints` to `originalMappedEndpoints`
 ```typescript
-// BEFORE (line 90):
+// BEFORE (line 99):
 const { mappedEndpoints, endpointRequiresUserKey } = useEndpoints({
   agents,
   assistantsMap,
@@ -82,7 +111,7 @@ const { mappedEndpoints, endpointRequiresUserKey } = useEndpoints({
   endpointsConfig,
 });
 
-// AFTER (lines 90-95):
+// AFTER (lines 99-105):
 const { mappedEndpoints: originalMappedEndpoints, endpointRequiresUserKey } = useEndpoints({
   agents,
   assistantsMap,
@@ -91,16 +120,22 @@ const { mappedEndpoints: originalMappedEndpoints, endpointRequiresUserKey } = us
 });
 ```
 
-**Lines 97-110 (NEW):** Added permission check and mappedEndpoints logic
+**Lines 107-125 (NEW):** Added permission check and mappedEndpoints logic
 ```typescript
 // BEFORE: (no code - mappedEndpoints was used directly)
 
-// AFTER (lines 97-110):
+// AFTER (lines 107-125):
 // ===================================================
 // CUSTOM - Check permissions API status
 // If API returns error or null, set mappedEndpoints to empty array
 // ===================================================
-const { error: permissionsError, data: permissionsData } = useMockPermissions();
+const {
+  error: permissionsError,
+  data: permissionsData,
+  providers,
+  modelsByProvider,
+  isLoading: permissionsLoading,
+} = useMockPermissions();
 const mappedEndpoints = useMemo(() => {
   // If API returned error or null data, return empty array
   if (permissionsError || !permissionsData) {
@@ -109,6 +144,91 @@ const mappedEndpoints = useMemo(() => {
   // Otherwise return original mappedEndpoints
   return originalMappedEndpoints;
 }, [originalMappedEndpoints, permissionsError, permissionsData]);
+// ===================================================
+```
+
+**Lines 166-241 (NEW):** Added model validation and reset logic
+```typescript
+// BEFORE: (no code - no model validation)
+
+// AFTER (lines 166-241):
+// ===================================================
+// CUSTOM - Validate and reset model when permissions load
+// If the selected model from localStorage is not in allowed models,
+// reset it to the first allowed model that exists in both API permissions
+// and LibreChat's available models
+// ===================================================
+const { setOption } = useSetIndexOptions();
+useEffect(() => {
+  // Don't validate while permissions are still loading
+  if (permissionsLoading) {
+    return;
+  }
+
+  // Don't validate if API failed or no permissions data
+  if (permissionsError || !permissionsData || !providers || !modelsByProvider) {
+    return;
+  }
+
+  // Skip validation for agents/assistants endpoints
+  if (
+    !endpoint ||
+    isAgentsEndpoint(endpoint) ||
+    isAssistantsEndpoint(endpoint) ||
+    endpoint === EModelEndpoint.azureAssistants
+  ) {
+    return;
+  }
+
+  // Skip if no model is selected
+  if (!model) {
+    return;
+  }
+
+  // Check if endpoint is in allowed providers
+  const providersSet = new Set(providers);
+  if (!providersSet.has(endpoint as EModelEndpoint)) {
+    // Endpoint not allowed - don't reset model here, let useRequiresPermission handle blocking
+    return;
+  }
+
+  // Check if current model is in allowed models for this endpoint
+  const allowedModels = modelsByProvider[endpoint];
+  if (allowedModels && allowedModels.length > 0) {
+    if (!allowedModels.includes(model)) {
+      // Current model is not allowed - find intersection between:
+      // 1. Allowed models from API permissions
+      // 2. Available models from LibreChat
+      const endpointData = mappedEndpoints.find((ep) => ep.value === endpoint);
+      const availableModels = endpointData?.models?.map((m) => m.name) ?? [];
+      // Find models that exist in BOTH allowed and available lists
+      const allowedModelsSet = new Set(allowedModels);
+      const validModels = availableModels.filter((m) => allowedModelsSet.has(m));
+      // Reset to first valid model that exists in both lists
+      if (validModels.length > 0) {
+        const firstValidModel = validModels[0];
+        setOption('model')(firstValidModel);
+        // Also update selectedValues to keep UI in sync
+        setSelectedValues((prev) => ({
+          ...prev,
+          model: firstValidModel,
+        }));
+      }
+      // If no intersection found, don't reset (let useRequiresPermission handle blocking)
+    }
+  }
+}, [
+  permissionsLoading,
+  permissionsError,
+  permissionsData,
+  providers,
+  modelsByProvider,
+  endpoint,
+  model,
+  mappedEndpoints,
+  setOption,
+  setSelectedValues,
+]);
 // ===================================================
 ```
 
@@ -203,3 +323,9 @@ export { default as useRequiresPermission } from './useRequiresPermission';
 3. **Error Handling** (`ModelSelectorContext.tsx`)
    - Returns empty array when API fails
    - Prevents showing incorrect data
+
+4. **Model Validation** (`ModelSelectorContext.tsx`)
+   - Validates selected model when permissions load
+   - Finds intersection between API permissions and LibreChat's available models
+   - Resets to first valid model that exists in both lists
+   - Prevents invalid models from localStorage (e.g., `gpt-5.1` for OpenAI when it's only in azureOpenAI)

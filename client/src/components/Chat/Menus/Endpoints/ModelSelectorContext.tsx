@@ -1,5 +1,5 @@
 import debounce from 'lodash/debounce';
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import { EModelEndpoint, isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
 import type * as t from 'librechat-data-provider';
 import type { Endpoint, SelectedValues } from '~/common';
@@ -8,6 +8,7 @@ import {
   useSelectorEffects,
   useKeyDialog,
   useEndpoints,
+  useSetIndexOptions,
 } from '~/hooks';
 import { useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import { useGetEndpointsQuery, useListAgentsQuery } from '~/data-provider';
@@ -102,12 +103,17 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     startupConfig,
     endpointsConfig,
   });
-
   // ===================================================
   // CUSTOM - Check permissions API status
   // If API returns error or null, set mappedEndpoints to empty array
   // ===================================================
-  const { error: permissionsError, data: permissionsData } = useMockPermissions();
+  const {
+    error: permissionsError,
+    data: permissionsData,
+    providers,
+    modelsByProvider,
+    isLoading: permissionsLoading,
+  } = useMockPermissions();
   const mappedEndpoints = useMemo(() => {
     // If API returned error or null data, return empty array
     if (permissionsError || !permissionsData) {
@@ -146,16 +152,94 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     agentsMap,
     conversation: endpoint
       ? ({
-        endpoint: endpoint ?? null,
-        model: model ?? null,
-        spec: spec ?? null,
-        agent_id: agent_id ?? null,
-        assistant_id: assistant_id ?? null,
-      } as any)
+          endpoint: endpoint ?? null,
+          model: model ?? null,
+          spec: spec ?? null,
+          agent_id: agent_id ?? null,
+          assistant_id: assistant_id ?? null,
+        } as any)
       : null,
     assistantsMap,
     setSelectedValues,
   });
+
+  // ===================================================
+  // CUSTOM - Validate and reset model when permissions load
+  // If the selected model from localStorage is not in allowed models,
+  // reset it to the first allowed model
+  // ===================================================
+  const { setOption } = useSetIndexOptions();
+  useEffect(() => {
+    // Don't validate while permissions are still loading
+    if (permissionsLoading) {
+      return;
+    }
+
+    // Don't validate if API failed or no permissions data
+    if (permissionsError || !permissionsData || !providers || !modelsByProvider) {
+      return;
+    }
+
+    // Skip validation for agents/assistants endpoints
+    if (
+      !endpoint ||
+      isAgentsEndpoint(endpoint) ||
+      isAssistantsEndpoint(endpoint) ||
+      endpoint === EModelEndpoint.azureAssistants
+    ) {
+      return;
+    }
+
+    // Skip if no model is selected
+    if (!model) {
+      return;
+    }
+
+    // Check if endpoint is in allowed providers
+    const providersSet = new Set(providers);
+    if (!providersSet.has(endpoint as EModelEndpoint)) {
+      // Endpoint not allowed - don't reset model here, let useRequiresPermission handle blocking
+      return;
+    }
+
+    // Check if current model is in allowed models for this endpoint
+    const allowedModels = modelsByProvider[endpoint];
+    if (allowedModels && allowedModels.length > 0) {
+      if (!allowedModels.includes(model)) {
+        // Current model is not allowed - find intersection between:
+        // 1. Allowed models from API permissions
+        // 2. Available models from LibreChat
+        const endpointData = mappedEndpoints.find((ep) => ep.value === endpoint);
+        const availableModels = endpointData?.models?.map((m) => m.name) ?? [];
+        // Find models that exist in BOTH allowed and available lists
+        const allowedModelsSet = new Set(allowedModels);
+        const validModels = availableModels.filter((m) => allowedModelsSet.has(m));
+        // Reset to first valid model that exists in both lists
+        if (validModels.length > 0) {
+          const firstValidModel = validModels[0];
+          setOption('model')(firstValidModel);
+          // Also update selectedValues to keep UI in sync
+          setSelectedValues((prev) => ({
+            ...prev,
+            model: firstValidModel,
+          }));
+        }
+        // If no intersection found, don't reset (let useRequiresPermission handle blocking)
+      }
+    }
+  }, [
+    permissionsLoading,
+    permissionsError,
+    permissionsData,
+    providers,
+    modelsByProvider,
+    endpoint,
+    model,
+    mappedEndpoints,
+    setOption,
+    setSelectedValues,
+  ]);
+  // ===================================================
 
   const [searchValue, setSearchValueState] = useState('');
   const [endpointSearchValues, setEndpointSearchValues] = useState<Record<string, string>>({});
