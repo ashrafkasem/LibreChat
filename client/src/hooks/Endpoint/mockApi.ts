@@ -73,7 +73,6 @@ export const getMockPermissions = async (
   }
 
   const data = await response.json();
-  console.log('data tessst', data);
   return data;
 };
 
