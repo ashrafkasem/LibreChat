@@ -145,11 +145,29 @@ export const useMockPermissions = () => {
   // providers: Array of provider names (e.g., ['openAI', 'google'])
   // modelsByProvider: Map of provider -> array of model names
   // Example: { 'openAI': ['gpt-4o', 'gpt-3.5-turbo'], 'google': ['gemini-2.0-flash'] }
-  const providers = data?.permissions.map((p) => p.provider as EModelEndpoint) ?? null;
+  // Normalize provider names to match EModelEndpoint values
+  const normalizeProviderName = (provider: string): string => {
+    const lowerProvider = provider.toLowerCase();
+    // Map common variations to EModelEndpoint values
+    const providerMap: Record<string, string> = {
+      anthropic: EModelEndpoint.anthropic,
+      openai: EModelEndpoint.openAI,
+      'open-ai': EModelEndpoint.openAI,
+      google: EModelEndpoint.google,
+      bedrock: EModelEndpoint.bedrock,
+      'azure-openai': EModelEndpoint.azureOpenAI,
+      azureopenai: EModelEndpoint.azureOpenAI,
+    };
+    return providerMap[lowerProvider] || provider; // Return normalized or original if not found
+  };
+
+  const providers =
+    data?.permissions.map((p) => normalizeProviderName(p.provider) as EModelEndpoint) ?? null;
   const modelsByProvider =
     data?.permissions.reduce(
       (acc, permission) => {
-        acc[permission.provider] = permission.models;
+        const normalizedProvider = normalizeProviderName(permission.provider);
+        acc[normalizedProvider] = permission.models;
         return acc;
       },
       {} as Record<string, string[]>,

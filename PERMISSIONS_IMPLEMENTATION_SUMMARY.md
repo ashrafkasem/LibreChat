@@ -57,7 +57,8 @@ export function renderEndpoints(mappedEndpoints: Endpoint[]) {
 - Returns empty array while loading (prevents flash)
 - Filters endpoints by `apiProviders`
 - Filters models by `modelsByProvider`
-- Always shows selected endpoint/model (non-blocking)
+- Hides endpoints not in `modelsByProvider` (doesn't show all models as fallback)
+- Removed logic that always shows selected endpoint (now strictly filters by permissions)
 
 ### 3. ModelSelectorContext.tsx
 **Change:** Set `mappedEndpoints = []` when API fails + Validate/reset model when permissions load
@@ -91,14 +92,16 @@ import {
 } from '~/hooks';
 ```
 
-**Line 18 (NEW):** Added import
+**Line 19 (NEW):** Added imports
 ```typescript
 // BEFORE: (no import)
 import { filterItems } from './utils';
 
 // AFTER:
 import { filterItems } from './utils';
+// CUSTOM - Added permissions check
 import { useMockPermissions } from '~/hooks/Endpoint/mockApi';
+import { updateLastSelectedModel } from '~/utils';
 ```
 
 **Lines 99-105:** Renamed `mappedEndpoints` to `originalMappedEndpoints`
@@ -188,7 +191,38 @@ useEffect(() => {
   // Check if endpoint is in allowed providers
   const providersSet = new Set(providers);
   if (!providersSet.has(endpoint as EModelEndpoint)) {
-    // Endpoint not allowed - don't reset model here, let useRequiresPermission handle blocking
+    // Endpoint not allowed - switch to first allowed endpoint
+    if (providers.length > 0 && onSelectEndpoint) {
+      const firstAllowedEndpoint = providers[0] as EModelEndpoint;
+      const endpointData = mappedEndpoints.find((ep) => ep.value === firstAllowedEndpoint);
+      const availableModels = endpointData?.models?.map((m) => m.name) ?? [];
+      const allowedModelsForEndpoint = modelsByProvider[firstAllowedEndpoint] ?? [];
+
+      // Find intersection of allowed and available models
+      const allowedModelsSet = new Set(allowedModelsForEndpoint);
+      const validModels = availableModels.filter(
+        (m) => allowedModelsForEndpoint.length === 0 || allowedModelsSet.has(m),
+      );
+
+      if (validModels.length > 0 || allowedModelsForEndpoint.length === 0) {
+        const firstValidModel = validModels[0] ?? availableModels[0] ?? '';
+        if (firstValidModel) {
+          // Use onSelectEndpoint to properly switch endpoints
+          onSelectEndpoint(firstAllowedEndpoint, { model: firstValidModel });
+          // Update localStorage
+          updateLastSelectedModel({
+            endpoint: firstAllowedEndpoint,
+            model: firstValidModel,
+          });
+          // Update selectedValues to keep UI in sync
+          setSelectedValues((prev) => ({
+            ...prev,
+            endpoint: firstAllowedEndpoint,
+            model: firstValidModel,
+          }));
+        }
+      }
+    }
     return;
   }
 
@@ -208,6 +242,11 @@ useEffect(() => {
       if (validModels.length > 0) {
         const firstValidModel = validModels[0];
         setOption('model')(firstValidModel);
+        // Update localStorage
+        updateLastSelectedModel({
+          endpoint,
+          model: firstValidModel,
+        });
         // Also update selectedValues to keep UI in sync
         setSelectedValues((prev) => ({
           ...prev,
@@ -228,6 +267,7 @@ useEffect(() => {
   mappedEndpoints,
   setOption,
   setSelectedValues,
+  onSelectEndpoint,
 ]);
 // ===================================================
 ```
@@ -289,6 +329,7 @@ export { default as useRequiresPermission } from './useRequiresPermission';
 - `useMockPermissions()` - React hook that uses user email and token
 - Returns: `providers`, `modelsByProvider`, `isLoading`, `error`, `data`
 - Handles API errors and loading states
+- **Provider Name Normalization:** Normalizes provider names from API to match `EModelEndpoint` values (handles case variations like "anthropic", "Anthropic", "ANTHROPIC")
 
 ---
 
@@ -314,7 +355,8 @@ export { default as useRequiresPermission } from './useRequiresPermission';
 
 1. **Visual Filtering** (`FilteredEndpoints.tsx`)
    - Shows only allowed endpoints/models in dropdown
-   - Non-blocking (selected items always visible)
+   - Hides endpoints not in `modelsByProvider` (strict filtering)
+   - Returns empty array while loading (prevents flash)
 
 2. **Functional Blocking** (`useRequiresPermission.ts` + `ChatForm.tsx`)
    - Blocks chat input when no permission
@@ -324,8 +366,16 @@ export { default as useRequiresPermission } from './useRequiresPermission';
    - Returns empty array when API fails
    - Prevents showing incorrect data
 
-4. **Model Validation** (`ModelSelectorContext.tsx`)
-   - Validates selected model when permissions load
+4. **Model Validation & Endpoint Switching** (`ModelSelectorContext.tsx`)
+   - Validates selected endpoint/model when permissions load
+   - **Endpoint Switching:** If current endpoint is not allowed, automatically switches to first allowed endpoint with valid model
+   - **Model Validation:** If current model is not allowed, switches to first valid model for that endpoint
    - Finds intersection between API permissions and LibreChat's available models
-   - Resets to first valid model that exists in both lists
-   - Prevents invalid models from localStorage (e.g., `gpt-5.1` for OpenAI when it's only in azureOpenAI)
+   - Updates `lastSelectedModel` in localStorage when switching endpoints/models
+   - Prevents invalid models from localStorage (e.g., `{"openAI": "gpt-5.1"}` when OpenAI is filtered out)
+   - Ensures default displayed model is always a valid, allowed model
+
+5. **Provider Name Normalization** (`mockApi.ts`)
+   - Normalizes provider names from API response to match `EModelEndpoint` values
+   - Handles case variations (e.g., "anthropic", "Anthropic", "ANTHROPIC" → `EModelEndpoint.anthropic`)
+   - Ensures correct matching between API provider names and LibreChat endpoint values
