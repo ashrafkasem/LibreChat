@@ -17,6 +17,7 @@ import useSelectMention from '~/hooks/Input/useSelectMention';
 import { filterItems } from './utils';
 // CUSTOM - Added permissions check
 import { useMockPermissions } from '~/hooks/Endpoint/mockApi';
+import { updateLastSelectedModel } from '~/utils';
 
 type ModelSelectorContextType = {
   // State
@@ -198,7 +199,38 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     // Check if endpoint is in allowed providers
     const providersSet = new Set(providers);
     if (!providersSet.has(endpoint as EModelEndpoint)) {
-      // Endpoint not allowed - don't reset model here, let useRequiresPermission handle blocking
+      // Endpoint not allowed - switch to first allowed endpoint
+      if (providers.length > 0 && onSelectEndpoint) {
+        const firstAllowedEndpoint = providers[0] as EModelEndpoint;
+        const endpointData = mappedEndpoints.find((ep) => ep.value === firstAllowedEndpoint);
+        const availableModels = endpointData?.models?.map((m) => m.name) ?? [];
+        const allowedModelsForEndpoint = modelsByProvider[firstAllowedEndpoint] ?? [];
+
+        // Find intersection of allowed and available models
+        const allowedModelsSet = new Set(allowedModelsForEndpoint);
+        const validModels = availableModels.filter(
+          (m) => allowedModelsForEndpoint.length === 0 || allowedModelsSet.has(m),
+        );
+
+        if (validModels.length > 0 || allowedModelsForEndpoint.length === 0) {
+          const firstValidModel = validModels[0] ?? availableModels[0] ?? '';
+          if (firstValidModel) {
+            // Use onSelectEndpoint to properly switch endpoints
+            onSelectEndpoint(firstAllowedEndpoint, { model: firstValidModel });
+            // Update localStorage
+            updateLastSelectedModel({
+              endpoint: firstAllowedEndpoint,
+              model: firstValidModel,
+            });
+            // Update selectedValues to keep UI in sync
+            setSelectedValues((prev) => ({
+              ...prev,
+              endpoint: firstAllowedEndpoint,
+              model: firstValidModel,
+            }));
+          }
+        }
+      }
       return;
     }
 
@@ -218,6 +250,11 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         if (validModels.length > 0) {
           const firstValidModel = validModels[0];
           setOption('model')(firstValidModel);
+          // Update localStorage
+          updateLastSelectedModel({
+            endpoint,
+            model: firstValidModel,
+          });
           // Also update selectedValues to keep UI in sync
           setSelectedValues((prev) => ({
             ...prev,
@@ -238,6 +275,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     mappedEndpoints,
     setOption,
     setSelectedValues,
+    onSelectEndpoint,
   ]);
   // ===================================================
 

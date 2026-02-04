@@ -10,7 +10,7 @@ import { useMockPermissions } from '~/hooks/Endpoint/mockApi';
  */
 export function FilteredEndpoints({ endpoints }: { endpoints: Endpoint[] }) {
   const {
-    selectedValues: { endpoint: selectedEndpoint, model: selectedModel },
+    selectedValues: { model: selectedModel },
   } = useModelSelectorContext();
 
   // ===================================================
@@ -43,14 +43,11 @@ export function FilteredEndpoints({ endpoints }: { endpoints: Endpoint[] }) {
       if (endpoint.value === EModelEndpoint.agents) {
         return true;
       }
-      // Always show currently selected endpoint (non-blocking)
-      if (endpoint.value === selectedEndpoint) {
-        return true;
-      }
       // Only show endpoints that match API providers
+      // Note: We don't show selected endpoint if it's not in allowed providers
       return providersSet.has(endpoint.value as EModelEndpoint);
     });
-  }, [endpoints, apiProviders, permissionsLoading, selectedEndpoint]);
+  }, [endpoints, apiProviders, permissionsLoading]);
 
   // Filter models for each endpoint based on permissions
   const endpointsWithFilteredModels = useMemo(() => {
@@ -63,34 +60,44 @@ export function FilteredEndpoints({ endpoints }: { endpoints: Endpoint[] }) {
       return filteredEndpoints;
     }
 
-    return filteredEndpoints.map((endpoint) => {
-      // Skip filtering for agents/assistants
-      if (
-        endpoint.value === EModelEndpoint.agents ||
-        endpoint.value === EModelEndpoint.assistants ||
-        endpoint.value === EModelEndpoint.azureAssistants
-      ) {
-        return endpoint;
-      }
+    return filteredEndpoints
+      .map((endpoint) => {
+        // Skip filtering for agents/assistants
+        if (
+          endpoint.value === EModelEndpoint.agents ||
+          endpoint.value === EModelEndpoint.assistants ||
+          endpoint.value === EModelEndpoint.azureAssistants
+        ) {
+          return endpoint;
+        }
 
-      // Get allowed models for this provider
-      const allowedModels = modelsByProvider[endpoint.value];
-      if (!allowedModels || allowedModels.length === 0) {
-        return endpoint; // No restrictions, show all models
-      }
+        // Get allowed models for this provider
+        const allowedModels = modelsByProvider[endpoint.value];
+        // If endpoint is not in modelsByProvider, it means it's not allowed - hide it
+        if (!allowedModels) {
+          return null; // Endpoint not in permissions, don't show it
+        }
+        // If allowedModels is empty array, show no models (not all models)
+        if (allowedModels.length === 0) {
+          return {
+            ...endpoint,
+            models: [], // Show no models if empty array
+          };
+        }
 
-      // Filter models to only include allowed ones + selected model (non-blocking)
-      const allowedModelsSet = new Set(allowedModels);
-      const filteredModelsList =
-        endpoint.models?.filter(
-          (model) => allowedModelsSet.has(model.name) || model.name === selectedModel,
-        ) || [];
+        // Filter models to only include allowed ones + selected model (non-blocking)
+        const allowedModelsSet = new Set(allowedModels);
+        const filteredModelsList =
+          endpoint.models?.filter(
+            (model) => allowedModelsSet.has(model.name) || model.name === selectedModel,
+          ) || [];
 
-      return {
-        ...endpoint,
-        models: filteredModelsList.length > 0 ? filteredModelsList : endpoint.models, // Fallback to all if empty
-      };
-    });
+        return {
+          ...endpoint,
+          models: filteredModelsList.length > 0 ? filteredModelsList : endpoint.models, // Fallback to all if empty
+        };
+      })
+      .filter((endpoint): endpoint is Endpoint => endpoint !== null); // Remove null entries
   }, [filteredEndpoints, modelsByProvider, permissionsLoading, selectedModel]);
 
   return (
