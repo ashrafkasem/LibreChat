@@ -43,13 +43,13 @@ export const getMockPermissions = async (
   if (!userEmail) {
     throw new Error('No user email provided - cannot fetch permissions');
   }
-
   // Use Vite proxy to avoid CORS issues
   // Proxy rewrites /external-permissions-api/permissions/{email} to https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
   // Frontend calls: /external-permissions-api/permissions/{email}
   // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
+  const permissionsAPIURL = process.env.PERMISSIONS_API_URL || 'https://dev.areebgpt.arm.areeb.me';
   const url = new URL(
-    `/external-permissions-api/permissions/${encodeURIComponent(userEmail)}`,
+    `${permissionsAPIURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
     window.location.origin,
   );
 
@@ -64,7 +64,7 @@ export const getMockPermissions = async (
 
   const response = await fetch(url.toString(), {
     method: 'GET',
-    credentials: 'include',
+    // credentials: 'include',
     headers,
   });
 
