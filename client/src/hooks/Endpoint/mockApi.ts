@@ -79,10 +79,7 @@ export const getMockPermissions = async (
   // Proxy rewrites /external-permissions-api/permissions/{email} to https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
   // Frontend calls: /external-permissions-api/permissions/{email}
   // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
-  const permissionsAPIURL =
-    process.env.PERMISSIONS_API_URL ||
-    import.meta.env.PERMISSIONS_API_URL ||
-    'https://dev.areebgpt.arm.areeb.me';
+  const permissionsAPIURL = import.meta.env.PERMISSIONS_API_URL || process.env.PERMISSIONS_API_URL;
 
   const url = new URL(
     `${permissionsAPIURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
@@ -93,7 +90,7 @@ export const getMockPermissions = async (
   const timestamp = Math.floor(Date.now() / 1000).toString();
 
   // Get secret key from environment variable
-  const secretKey = process.env.LIBRECHAT_API_KEY || import.meta.env.LIBRECHAT_API_KEY;
+  const secretKey = import.meta.env.LIBRECHAT_API_KEY || process.env.LIBRECHAT_API_KEY;
   if (!secretKey) {
     throw new Error('LIBRECHAT_API_KEY environment variable is not set');
   }
