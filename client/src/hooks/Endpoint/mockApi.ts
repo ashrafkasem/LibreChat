@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { useGetUserQuery } from '~/data-provider';
 import { useAuthContext } from '~/hooks';
+import { Md5 } from 'ts-md5';
 
 /**
  * Type definition for the API response structure
@@ -43,30 +44,30 @@ export type ApiPermissionsResponse = {
  * @param secretKey - Secret key for HMAC
  * @returns Promise<string> - Hexadecimal signature
  */
-const generateHMACSignature = async (
-  email: string,
-  timestamp: string,
-  secretKey: string,
-): Promise<string> => {
-  const message = email + timestamp;
-  const encoder = new TextEncoder();
-  const keyData = encoder.encode(secretKey);
-  const messageData = encoder.encode(message);
+// const generateHMACSignature = async (
+//   email: string,
+//   timestamp: string,
+//   secretKey: string,
+// ): Promise<string> => {
+//   const message = email + timestamp;
+//   const encoder = new TextEncoder();
+//   const keyData = encoder.encode(secretKey);
+//   const messageData = encoder.encode(message);
 
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyData,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
+//   const cryptoKey = await crypto.subtle.importKey(
+//     'raw',
+//     keyData,
+//     { name: 'HMAC', hash: 'SHA-256' },
+//     false,
+//     ['sign'],
+//   );
 
-  const signature = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
-  const hashArray = Array.from(new Uint8Array(signature));
-  const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+//   const signature = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
+//   const hashArray = Array.from(new Uint8Array(signature));
+//   const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 
-  return hashHex;
-};
+//   return hashHex;
+// };
 
 export const getMockPermissions = async (
   userEmail?: string,
@@ -87,24 +88,20 @@ export const getMockPermissions = async (
     window.location.origin,
   );
 
-  // Generate timestamp (Unix timestamp in seconds)
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-
-  // Get secret key from environment variable
-  const secretKey = process.env.LIBRECHAT_API_KEY || 'example-secret-key';
-  if (!secretKey) {
-    throw new Error('LIBRECHAT_API_KEY environment variable is not set');
-  }
-
-  // Generate HMAC SHA256 signature
-  const signature = await generateHMACSignature(userEmail, timestamp, secretKey);
+  // Generate MD5 hash of email
+  const emailMD5 = Md5.hashStr(userEmail) as string;
+  // Generate random 15-digit number
+  const fifteenDigits = Math.floor(100000000000000 + Math.random() * 900000000000000)
+    .toString()
+    .slice(0, 15);
+  // Signature: MD5(email) + 15 digits
+  const signature = emailMD5 + fifteenDigits;
 
   const headers: HeadersInit = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
     'x-user-email': userEmail,
-    'x-user-timestamp': timestamp,
-    'x-user-signature': signature,
+    'x-user-auth': signature,
   };
 
   if (token) {
