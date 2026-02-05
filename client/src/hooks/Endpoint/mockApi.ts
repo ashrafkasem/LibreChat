@@ -90,7 +90,7 @@ export const getMockPermissions = async (
   const timestamp = Math.floor(Date.now() / 1000).toString();
 
   // Get secret key from environment variable
-  const secretKey = import.meta.env.LIBRECHAT_API_KEY || process.env.LIBRECHAT_API_KEY;
+  const secretKey = process.env.LIBRECHAT_API_KEY || 'example-secret-key';
   if (!secretKey) {
     throw new Error('LIBRECHAT_API_KEY environment variable is not set');
   }
