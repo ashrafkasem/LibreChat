@@ -1,21 +1,21 @@
-services:
-  api:
-    environment:
-      - NODE_ENV=production
-      - LIBRECHAT_API_KEY=${LIBRECHAT_API_KEY}
-    volumes:
-      - type: bind
-        source: ./.env
-        target: /app/.env
-      - type: bind
-        source: ./librechat.yaml
-        target: /app/librechat.yaml
-      - type: bind
-        source: ./api
-        target: /app/api
-      - type: bind
-        source: ./packages/api/dist
-        target: /app/packages/api/dist
-      - ./images:/app/client/public/images
-      - ./uploads:/app/uploads
-      - ./logs:/app/logs
+# services:
+#   api:
+#     environment:
+#       - NODE_ENV=production
+#       - LIBRECHAT_API_KEY=${LIBRECHAT_API_KEY}
+#     volumes:
+#       - type: bind
+#         source: ./.env
+#         target: /app/.env
+#       - type: bind
+#         source: ./librechat.yaml
+#         target: /app/librechat.yaml
+#       - type: bind
+#         source: ./api
+#         target: /app/api
+#       - type: bind
+#         source: ./packages/api/dist
+#         target: /app/packages/api/dist
+#       - ./images:/app/client/public/images
+#       - ./uploads:/app/uploads
+#       - ./logs:/app/logs
