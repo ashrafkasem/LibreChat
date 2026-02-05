@@ -79,7 +79,8 @@ export const getMockPermissions = async (
   // Proxy rewrites /external-permissions-api/permissions/{email} to https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
   // Frontend calls: /external-permissions-api/permissions/{email}
   // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
-  const permissionsAPIURL = import.meta.env.PERMISSIONS_API_URL || process.env.PERMISSIONS_API_URL;
+  // const permissionsAPIURL = import.meta.env.PERMISSIONS_API_URL || process.env.PERMISSIONS_API_URL;
+  const permissionsAPIURL = 'https://admin.areebgpt.areebtechnology.com';
 
   const url = new URL(
     `${permissionsAPIURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
