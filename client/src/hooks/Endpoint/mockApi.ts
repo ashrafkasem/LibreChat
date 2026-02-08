@@ -36,6 +36,38 @@ export type ApiPermissionsResponse = {
  *   ]
  * }
  */
+/**
+ * Generate HMAC SHA256 signature for email authentication
+ * @param email - User email address
+ * @param timestamp - Unix timestamp in seconds
+ * @param secretKey - Secret key for HMAC
+ * @returns Promise<string> - Hexadecimal signature
+ */
+const generateHMACSignature = async (
+  email: string,
+  timestamp: string,
+  secretKey: string,
+): Promise<string> => {
+  const message = email + timestamp;
+  const encoder = new TextEncoder();
+  const keyData = encoder.encode(secretKey);
+  const messageData = encoder.encode(message);
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    keyData,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+
+  const signature = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
+  const hashArray = Array.from(new Uint8Array(signature));
+  const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  return hashHex;
+};
+
 export const getMockPermissions = async (
   userEmail?: string,
   token?: string,
@@ -43,19 +75,38 @@ export const getMockPermissions = async (
   if (!userEmail) {
     throw new Error('No user email provided - cannot fetch permissions');
   }
-
   // Use Vite proxy to avoid CORS issues
   // Proxy rewrites /external-permissions-api/permissions/{email} to https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
   // Frontend calls: /external-permissions-api/permissions/{email}
   // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
+  const permissionsAPIURL =
+    process.env.PERMISSIONS_API_URL ||
+    import.meta.env.PERMISSIONS_API_URL ||
+    'https://dev.areebgpt.arm.areeb.me';
+
   const url = new URL(
-    `/external-permissions-api/permissions/${encodeURIComponent(userEmail)}`,
+    `${permissionsAPIURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
     window.location.origin,
   );
+
+  // Generate timestamp (Unix timestamp in seconds)
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+
+  // Get secret key from environment variable
+  const secretKey = process.env.LIBRECHAT_API_KEY || import.meta.env.LIBRECHAT_API_KEY;
+  if (!secretKey) {
+    throw new Error('LIBRECHAT_API_KEY environment variable is not set');
+  }
+
+  // Generate HMAC SHA256 signature
+  const signature = await generateHMACSignature(userEmail, timestamp, secretKey);
 
   const headers: HeadersInit = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    'x-user-email': userEmail,
+    'x-user-timestamp': timestamp,
+    'x-user-signature': signature,
   };
 
   if (token) {
@@ -64,7 +115,7 @@ export const getMockPermissions = async (
 
   const response = await fetch(url.toString(), {
     method: 'GET',
-    credentials: 'include',
+    // credentials: 'include',
     headers,
   });
 
@@ -145,11 +196,29 @@ export const useMockPermissions = () => {
   // providers: Array of provider names (e.g., ['openAI', 'google'])
   // modelsByProvider: Map of provider -> array of model names
   // Example: { 'openAI': ['gpt-4o', 'gpt-3.5-turbo'], 'google': ['gemini-2.0-flash'] }
-  const providers = data?.permissions.map((p) => p.provider as EModelEndpoint) ?? null;
+  // Normalize provider names to match EModelEndpoint values
+  const normalizeProviderName = (provider: string): string => {
+    const lowerProvider = provider.toLowerCase();
+    // Map common variations to EModelEndpoint values
+    const providerMap: Record<string, string> = {
+      anthropic: EModelEndpoint.anthropic,
+      openai: EModelEndpoint.openAI,
+      'open-ai': EModelEndpoint.openAI,
+      google: EModelEndpoint.google,
+      bedrock: EModelEndpoint.bedrock,
+      'azure-openai': EModelEndpoint.azureOpenAI,
+      azureopenai: EModelEndpoint.azureOpenAI,
+    };
+    return providerMap[lowerProvider] || provider; // Return normalized or original if not found
+  };
+
+  const providers =
+    data?.permissions.map((p) => normalizeProviderName(p.provider) as EModelEndpoint) ?? null;
   const modelsByProvider =
     data?.permissions.reduce(
       (acc, permission) => {
-        acc[permission.provider] = permission.models;
+        const normalizedProvider = normalizeProviderName(permission.provider);
+        acc[normalizedProvider] = permission.models;
         return acc;
       },
       {} as Record<string, string[]>,

@@ -1,0 +1,11 @@
+# Configuration version (required)
+version: 1.2.1
+
+# Cache settings
+cache: false
+
+# Balance system configuration
+balance:
+  enabled: true
+  startBalance: 5000 # Laravel will set this on login
+  autoRefillEnabled: false
