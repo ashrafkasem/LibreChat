@@ -721,6 +721,7 @@ export type TTurnstileConfig = z.infer<typeof turnstileSchema>;
 export type TStartupConfig = {
   appTitle: string;
   socialLogins?: string[];
+  permissionsAPIURL?: string;
   interface?: TInterfaceConfig;
   turnstile?: TTurnstileConfig;
   balance?: TBalanceConfig;

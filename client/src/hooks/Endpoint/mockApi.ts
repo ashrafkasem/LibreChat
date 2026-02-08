@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import { EModelEndpoint } from 'librechat-data-provider';
-import { useGetUserQuery } from '~/data-provider';
+import { useGetUserQuery, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks';
 import { Md5 } from 'ts-md5';
-
 /**
  * Type definition for the API response structure
  */
@@ -72,19 +71,18 @@ export type ApiPermissionsResponse = {
 export const getMockPermissions = async (
   userEmail?: string,
   token?: string,
+  permissionsAPIURL?: string,
 ): Promise<ApiPermissionsResponse> => {
   if (!userEmail) {
     throw new Error('No user email provided - cannot fetch permissions');
   }
-  // Use Vite proxy to avoid CORS issues
-  // Proxy rewrites /external-permissions-api/permissions/{email} to https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
-  // Frontend calls: /external-permissions-api/permissions/{email}
-  // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{email}
-  // const permissionsAPIURL = import.meta.env.PERMISSIONS_API_URL || process.env.PERMISSIONS_API_URL;
-  const permissionsAPIURL = 'https://admin.areebgpt.areebtechnology.com';
-
+  
+  // Use provided URL or fallback to default
+  // permissionsAPIURL is passed from the hook which gets it from startupConfig
+  const apiBaseURL = permissionsAPIURL || 'https://admin.areebgpt.areebtechnology.com';
+  
   const url = new URL(
-    `${permissionsAPIURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
+    `${apiBaseURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
     window.location.origin,
   );
 
@@ -143,26 +141,27 @@ export const useMockPermissions = () => {
   // This automatically gets the current user's email from LibreChat's auth system
   const { data: userData } = useGetUserQuery();
   const { token } = useAuthContext();
+  // CUSTOM - Get permissionsAPIURL from startup config (set via PERMISSIONS_API_URL env var)
+  const { data: startupConfig } = useGetStartupConfig();
   // ===================================================
 
   useEffect(() => {
     // ===================================================
-    // CUSTOM - Wait for user data to be available before fetching permissions
-    if (!userData) {
+    // CUSTOM - Wait for user data and startup config to be available before fetching permissions
+    if (!userData || !startupConfig) {
       return;
     }
     // CUSTOM - Extract email from user data and fetch permissions
-    // API endpoint: /external-permissions-api/permissions/{userEmail}
-    // Proxied to: https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/{userEmail}
-    // Example: /external-permissions-api/permissions/hatem@gmail.com → https://dev.areebgpt.arm.areeb.me/api/v1/user/permissions/hatem@gmail.com
+    // API endpoint uses permissionsAPIURL from startupConfig
     const userEmail = userData.email;
+    const permissionsAPIURL = startupConfig.permissionsAPIURL;
     // ===================================================
 
     // Reset error state when retrying
     setError(null);
     setIsLoading(true);
 
-    getMockPermissions(userEmail, token)
+    getMockPermissions(userEmail, token, permissionsAPIURL)
       .then((result) => {
         setData(result);
         setError(null);
@@ -176,7 +175,7 @@ export const useMockPermissions = () => {
           error: err,
           message: errorMessage,
           userEmail,
-          apiUrl: `/external-permissions-api/permissions/${userEmail}`,
+          permissionsAPIURL,
         });
         setError(errorObj);
         // No fallback - API must return valid permissions
@@ -184,7 +183,7 @@ export const useMockPermissions = () => {
         setData(null);
         setIsLoading(false);
       });
-  }, [userData, token]);
+  }, [userData, token, startupConfig]);
 
   // ===================================================
   // CUSTOM - Extract providers and models from API response
