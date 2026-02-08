@@ -79,7 +79,7 @@ export const getMockPermissions = async (
   
   // Use provided URL or fallback to default
   // permissionsAPIURL is passed from the hook which gets it from startupConfig
-  const apiBaseURL = permissionsAPIURL || 'https://admin.areebgpt.areebtechnology.com';
+  const apiBaseURL = permissionsAPIURL;
   
   const url = new URL(
     `${apiBaseURL}/api/v1/user/permissions/${encodeURIComponent(userEmail)}`,
