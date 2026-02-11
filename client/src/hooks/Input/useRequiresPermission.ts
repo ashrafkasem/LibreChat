@@ -20,8 +20,20 @@ export default function useRequiresPermission() {
   } = useMockPermissions();
 
   const requiresPermission = useMemo(() => {
-    const endpoint = conversation?.endpointType ?? conversation?.endpoint;
+    const endpointType = conversation?.endpointType;
+    const endpointName = conversation?.endpoint;
     const model = conversation?.model;
+
+    /**
+     * Determine which key to use for permissions:
+     * - For standard endpoints (openAI, google, anthropic, bedrock, etc.), use endpointType
+     * - For custom endpoints (e.g., OpenRouter), use the endpoint name from the conversation
+     *
+     * This ensures that custom providers like 'OpenRouter' are matched against the
+     * provider names returned by the external permissions API.
+     */
+    const endpoint =
+      endpointType === EModelEndpoint.custom || !endpointType ? endpointName : endpointType;
 
     // If API failed or returned null, block everything
     if (permissionsError || !permissionsData) {
