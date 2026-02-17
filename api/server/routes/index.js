@@ -2,6 +2,7 @@ const accessPermissions = require('./accessPermissions');
 const assistants = require('./assistants');
 const categories = require('./categories');
 const endpoints = require('./endpoints');
+const balanceAdmin = require('./balance-admin');
 const staticRoute = require('./static');
 const messages = require('./messages');
 const memories = require('./memories');
@@ -45,6 +46,7 @@ module.exports = {
   actions,
   presets,
   balance,
+  balanceAdmin,
   messages,
   memories,
   endpoints,
