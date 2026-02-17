@@ -1,15 +1,20 @@
-
 const express = require('express');
 const router = express.Router();
-const { User, Balance, Transaction } = require('~/db/models');
+const crypto = require('crypto');
+const { User, Balance } = require('~/db/models');
+const { createTransaction } = require('~/models/Transaction');
+const { getBalanceConfig } = require('@librechat/api');
+const { getAppConfig } = require('~/server/services/Config');
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * Middleware to check for the Shared API Key.
+ * Middleware to check for the Shared API Key with timestamp-based signature.
  * This secures the endpoint so only the Laravel backend can call it.
+ * Prevents replay attacks by validating timestamp expiration.
  */
 const checkApiKey = (req, res, next) => {
-  const apiKey = req.headers['x-api-key'] || req.query.api_key;
+  const signature = req.headers['x-api-signature'];
+  const timestamp = req.headers['x-api-timestamp'];
   const validKey = process.env.LIBRECHAT_API_KEY;
 
   if (!validKey) {
@@ -17,9 +22,36 @@ const checkApiKey = (req, res, next) => {
     return res.status(500).json({ error: 'Server configuration error' });
   }
 
-  if (apiKey !== validKey) {
-    logger.warn(`Invalid API Key attempt from ${req.ip}`);
-    return res.status(403).json({ error: 'Invalid API Key' });
+  if (!signature || !timestamp) {
+    logger.warn(`Missing signature or timestamp from ${req.ip}`);
+    return res.status(403).json({ error: 'Missing authentication headers' });
+  }
+
+  // Validate timestamp (must be within 5 minutes)
+  const now = Math.floor(Date.now() / 1000);
+  const requestTime = parseInt(timestamp, 10);
+  const timeDiff = Math.abs(now - requestTime);
+  const expirationSeconds = 300; // 5 minutes
+
+  if (isNaN(requestTime)) {
+    logger.warn(`Invalid timestamp format from ${req.ip}`);
+    return res.status(403).json({ error: 'Invalid timestamp' });
+  }
+
+  if (timeDiff > expirationSeconds) {
+    logger.warn(`Expired request from ${req.ip}: time diff ${timeDiff}s`);
+    return res.status(403).json({ error: 'Request expired' });
+  }
+
+  // Generate expected signature: MD5(API_KEY + timestamp)
+  const expectedSignature = crypto
+    .createHash('md5')
+    .update(validKey + timestamp)
+    .digest('hex');
+
+  if (signature !== expectedSignature) {
+    logger.warn(`Invalid signature from ${req.ip}`);
+    return res.status(403).json({ error: 'Invalid signature' });
   }
 
   next();
@@ -43,39 +75,41 @@ router.post('/set', checkApiKey, async (req, res) => {
       return res.status(404).json({ error: `User not found with email: ${email}` });
     }
 
-    // 1. Get current balance
+    // Get app config and balance config
+    const appConfig = await getAppConfig();
+    const balanceConfig = getBalanceConfig(appConfig);
+
+    if (!balanceConfig?.enabled) {
+      return res.status(500).json({ error: 'Balance is not enabled in LibreChat configuration' });
+    }
+
+    // Get current balance to calculate delta and return it in response
     const currentBalanceDoc = await Balance.findOne({ user: user._id });
     const currentCredits = currentBalanceDoc ? currentBalanceDoc.tokenCredits : 0;
     const newCredits = parseInt(tokenCredits, 10);
-
-    // 2. Calculate delta for transaction record
     const delta = newCredits - currentCredits;
 
-    // 3. Create a transaction record (tokenType must be 'credits' per schema enum)
-    const transaction = new Transaction({
+    // Use createTransaction (same as add-balance.js)
+    // Note: We pass delta as rawAmount because createTransaction expects the amount to ADD
+    const result = await createTransaction({
       user: user._id,
       tokenType: 'credits',
       context: context || 'manual_set',
       rawAmount: delta,
-      tokenValue: delta,
+      balance: balanceConfig,
     });
 
-    await transaction.save();
+    if (!result?.balance) {
+      throw new Error('Failed to create transaction or update balance');
+    }
 
-    // 4. Update the balance directly to the target value
-    const balance = await Balance.findOneAndUpdate(
-      { user: user._id },
-      { $set: { tokenCredits: newCredits } },
-      { upsert: true, new: true }
-    );
-
-    logger.info(`Balance manually set for ${email}: ${currentCredits} -> ${newCredits} (Delta: ${delta})`);
+    logger.info(`Balance manually set for ${email}: ${currentCredits} -> ${result.balance} (Delta: ${delta})`);
 
     res.json({
       success: true,
       email: user.email,
-      balance: balance.tokenCredits,
-      transactionId: transaction._id,
+      balance: result.balance,
+      transactionId: result.transactionId,
       previousBalance: currentCredits,
     });
 
